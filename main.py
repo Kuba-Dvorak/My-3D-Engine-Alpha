@@ -11,8 +11,29 @@ def rgb(r, g, b):
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
+def absolute_value_vector(A):
+    return math.sqrt(A[0]**2+A[1]**2+A[2]**2)
+
+
+def distance_between_two_objects(A, B):
+    dx = A[0] - B[0]
+    dy = A[1] - B[1]
+    dz = A[2] - B[2]
+    return math.sqrt(dx ** 2 + dy ** 2 + dz ** 2)
+
+
+def unitcircle(A, B):
+    dx = A[0] - B[0]
+    dy = A[1] - B[1]
+    dz = A[2] - B[2]
+    c = math.sqrt(dx ** 2 + dy ** 2 + dz ** 2)
+    return [dx/c,dy/c,dz/c]
+
+
 def find_smallest(my_list):
-    minumum = my_list[0]
+    minumum = 0
+    if len(my_list) > 0:
+        minumum = my_list[0]
     for my_instance in my_list:
         if my_instance <= minumum:
             minumum = my_instance
@@ -22,26 +43,17 @@ def find_smallest(my_list):
 class Object:
     instances = weakref.WeakSet()
 
-    def __init__(self,x,z,y,size_x,size_z,size_y,color):
+    def __init__(self,x,z,y,size,color):
         self.x = x
         self.y = y
         self.z = z
-        self.size_x = size_x
-        self.size_z = size_z
-        self.size_y = size_y
+        self.size = size
         self.color = rgb(color[0],color[1],color[2])
         self.bounderies = []
-        self.centre = [self.x+self.size_x/2,self.y+self.size_y/2,self.z+self.size_z/2]
-        self.ball_out_radius = (math.sqrt((math.sqrt(self.size_x**2+self.size_y**2))**2+self.size_z**2))/2
-        self.ball_in_radius = find_smallest(my_list=[self.size_x,self.size_y,self.size_z])/2
+        self.centre = [self.x+self.size/2,self.y+self.size/2,self.z+self.size/2]
+        self.ball_out_radius = absolute_value_vector(A=[size/2,size/2,size/2])
+        self.ball_in_radius = size/2
         self.instances.add(self)
-        
-    def passing(self,x,y,z):
-        if self.x < x < self.x+self.size_x:
-            if self.y < y < self.y + self.size_y:
-                if self.z < z < self.z + self.size_z:
-                    return True, self.color
-        return False, rgb(r=0,g=0,b=255)
 
 
 class Ray:
@@ -53,19 +65,27 @@ class Ray:
         self.x = x
         self.y = y
         self.z = z
-        self.dx = math.cos(self.angle_z) * math.sin(self.angle_y)
-        self.dy = math.sin(self.angle_z) * math.sin(self.angle_y)
+        self.pos = [self.x,self.y,self.z]
+        self.dx = math.cos(self.angle_z) * math.cos(self.angle_y)
+        self.dy = math.sin(self.angle_z) * math.cos(self.angle_y)
         self.dz = math.sin(self.angle_y)
+        self.v1 = [self.dx,self.dy,self.dz]
 
     def look(self):
-        for i in range(self.render_distance):
-            self.x += self.dx
-            self.y += self.dy
-            self.z += self.dz
-            for instance in Object.instances:
-                returnable = instance.passing(x=self.x,y=self.y,z=self.z)
-                if returnable[0]:
-                    return returnable[1]
+        our_meters = []
+        for instance in Object.instances:
+            v2 = unitcircle(B=self.pos,A=instance.centre)
+            cos_angle = (self.v1[0] * v2[0]) + (self.v1[1] * v2[1]) + (self.v1[2] * v2[2])
+            if cos_angle > 0:
+                our_meter = cos_angle * distance_between_two_objects(A=self.pos,B=instance.centre)
+                if find_smallest(my_list=our_meters) <= our_meter:
+                    point = [self.x+self.v1[0]*our_meter,self.y+self.v1[1]*our_meter,self.z+self.v1[2]*our_meter]
+                    if distance_between_two_objects(A=point,B=instance.centre) <= instance.ball_out_radius:
+                        our_meters.append(our_meter)
+                        if instance.x < point[0] < instance.x + instance.size:
+                            if instance.y < point[1] < instance.y + instance.size:
+                                if instance.z < point[2] < instance.z + instance.size:
+                                    return instance.color
         return rgb(r=0,g=0,b=255)
 
 
@@ -99,14 +119,15 @@ root = tkinter.Tk()
 root.title("Engine")
 
 player = Player(fov=50)
-ground = Object(x=-50,z=10,y=-50,size_z=5,size_y=100,size_x=100,color=[20,150,10])
+ground = Object(x=-50,z=10,y=-50,size=5,color=[20,150,10])
+block = Object(x=10,z=0,y=15,size=10,color=[20,150,10])
 stromy = []
 
 for i in range(3):
     loc_x = random.randint(-15,10)
     loc_y = random.randint(-15,10)
-    stromy.append(Object(x=loc_x,z=0,y=loc_y,size_z=5,size_y=2,size_x=2,color=[105, 84, 31]))
-    stromy.append(Object(x=loc_x, z=0, y=loc_y, size_z=2, size_y=4, size_x=4, color=[51, 102, 50]))
+    stromy.append(Object(x=loc_x,z=0,y=loc_y,size=5,color=[105, 84, 31]))
+    stromy.append(Object(x=loc_x, z=0, y=loc_y, size=5, color=[51, 102, 50]))
 
 
 def key_press(event):
@@ -127,10 +148,10 @@ def key_press(event):
     elif event.keysym == "Shift_L":
         player.z += 1
     elif event.keysym == "Up":
-        if player.angle_y <= 1:
+        if player.angle_y <= -1:
             player.angle_y -= 0.1
     elif event.keysym == "Down":
-        if player.angle_y >= -1:
+        if player.angle_y >= 1:
             player.angle_y += 0.1
     elif event.keysym == "Left":
         player.angle_z -= 0.1
